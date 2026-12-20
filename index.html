@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#1e293b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>아침 양치 · 도서관 QR 상식</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard', 'Malgun Gothic', sans-serif;
+      background-color: #f6f5f1;
+      color: #1e293b;
+      min-height: 100vh;
+    }
+    .glass-card {
+      background: #ffffff;
+      border: 1px solid #e7e5df;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    .unlock-anim { animation: popIn 0.45s cubic-bezier(0.16, 1, 0.3, 1); }
+    @keyframes popIn {
+      0% { opacity: 0; transform: translateY(12px) scale(0.97); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .toast-enter { animation: toastSlide 0.3s ease-out forwards; }
+    @keyframes toastSlide {
+      from { opacity: 0; transform: translate(-50%, 16px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="pb-24">
+  <div class="max-w-lg mx-auto px-4 pt-5 pb-6">
+    <!-- Top Header -->
+    <header class="flex items-center justify-between mb-5">
+      <div>
+        <div class="flex items-center gap-2">
+          <span id="todayDateLabel" class="text-xs font-semibold tracking-wide text-slate-500"></span>
+          <span id="mondayBadge" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">월요일 · 팩 교체일</span>
+        </div>
+        <h1 class="text-xl font-extrabold text-slate-900 tracking-tight mt-0.5">도서관 QR 상식</h1>
+      </div>
+      <div class="flex items-center gap-1.5 bg-white border border-stone-200 px-3 py-1.5 rounded-full shadow-sm">
+        <span class="text-base leading-none">🔥</span>
+        <span id="streakCount" class="text-sm font-bold text-slate-900">0</span>
+        <span class="text-xs text-slate-500 font-medium">일 연속</span>
+      </div>
+    </header>
+
+    <!-- View Tabs -->
+    <nav class="flex bg-stone-200/70 p-1 rounded-2xl mb-5 gap-1">
+      <button type="button" data-tab="today" class="tab-btn flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-sm font-semibold transition-all bg-white text-slate-900 shadow-sm">
+        <i data-lucide="qr-code" class="w-4 h-4"></i> 오늘
+      </button>
+      <button type="button" data-tab="archive" class="tab-btn flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-sm font-semibold transition-all text-slate-600 hover:text-slate-900">
+        <i data-lucide="book-open" class="w-4 h-4"></i> 상식함
+      </button>
+      <button type="button" data-tab="settings" class="tab-btn flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-sm font-semibold transition-all text-slate-600 hover:text-slate-900">
+        <i data-lucide="package-plus" class="w-4 h-4"></i> 팩·설정
+      </button>
+    </nav>
+
+    <!-- TODAY VIEW -->
+    <main id="view-today" class="space-y-4">
+      <!-- Weekly Mini Tracker -->
+      <section class="glass-card rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <div class="text-xs font-semibold text-slate-500">이번 주 출석 (화~일 · 월 휴관)</div>
+          <div id="todayProgressText" class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">0 / 2 완료</div>
+        </div>
+        <div id="weeklyGrid" class="grid grid-cols-7 gap-1.5"></div>
+        <div class="mt-3 h-2 bg-stone-100 rounded-full overflow-hidden">
+          <div id="todayProgressBar" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+        </div>
+        <div class="mt-3 flex items-center justify-between text-[11px] text-slate-500">
+          <span>장착된 상식 풀: <strong id="poolUnreadText" class="text-slate-800">18</strong>개 남음</span>
+          <button type="button" id="goPackQuickBtn" class="font-semibold text-blue-600 hover:underline">새 주간 팩 장착 →</button>
+        </div>
+      </section>
+
+      <!-- Monday Rest Banner -->
+      <div id="mondayNotice" class="hidden glass-card rounded-2xl p-4 border-amber-200 bg-amber-50/70">
+        <div class="flex items-start gap-3">
+          <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+            <i data-lucide="package" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h2 class="text-sm font-bold text-amber-900">월요일! 도서관 휴관 · 주간 상식 팩 교체일</h2>
+            <p class="text-xs text-amber-800/90 mt-1 leading-relaxed">Gemini가 보내준 이번 주 상식 JSON을 <strong>‘팩·설정’</strong> 탭에 붙여넣으면, 지난 기록은 보관되고 새 상식 24개가 장착됩니다.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 1: Bathroom QR (SINK-730) -->
+      <section id="step1Card" class="glass-card rounded-2xl p-4 transition-all">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2.5">
+            <div id="step1Badge" class="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center text-sm font-bold">1</div>
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">화장실 QR 스캔 (<span id="step1ExpectedLabel" class="font-mono">SINK-730</span>)</h2>
+              <p class="text-xs text-slate-500">정확한 QR을 인식해야 상식 2개가 열립니다</p>
+            </div>
+          </div>
+          <span id="step1Status" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-stone-100 text-slate-600">대기 중</span>
+        </div>
+
+        <div id="step1ScanArea" class="space-y-2">
+          <input id="step1QrFile" type="file" accept="image/*" capture="environment" class="hidden" />
+          <button type="button" id="step1LiveScanBtn" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 active:scale-[0.98] transition">
+            <i data-lucide="scan-line" class="w-4 h-4"></i> 화장실 QR 실시간 스캔
+          </button>
+          <div class="flex gap-2">
+            <button type="button" id="step1PhotoScanBtn" class="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-stone-100 text-slate-700 text-xs font-semibold hover:bg-stone-200 transition">
+              <i data-lucide="camera" class="w-3.5 h-3.5"></i> QR 찍어서 인식
+            </button>
+            <button type="button" id="step1ManualBtn" class="py-2.5 px-3 rounded-xl bg-stone-100 text-slate-700 text-xs font-semibold hover:bg-stone-200 transition whitespace-nowrap">
+              코드 입력
+            </button>
+            <button type="button" id="step1DemoBtn" class="py-2.5 px-3 rounded-xl bg-stone-100 text-slate-500 text-xs font-semibold hover:bg-stone-200 transition whitespace-nowrap">
+              체험
+            </button>
+          </div>
+        </div>
+
+        <div id="step1DoneArea" class="hidden space-y-3">
+          <div class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+            <div class="flex items-center gap-2 text-xs font-bold text-emerald-700">
+              <i data-lucide="check-circle-2" class="w-4 h-4"></i> 1단계 QR 인증 완료
+            </div>
+            <div id="step1Time" class="text-[11px] text-emerald-800 font-medium"></div>
+          </div>
+          <div id="step1StoriesBox" class="space-y-3"></div>
+        </div>
+      </section>
+
+      <!-- STEP 2: Library Locker QR (LIB-730) -->
+      <section id="step2Card" class="glass-card rounded-2xl p-4 transition-all">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2.5">
+            <div id="step2Badge" class="w-8 h-8 rounded-xl bg-stone-200 text-slate-500 flex items-center justify-center text-sm font-bold">2</div>
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">도서관 사물함 QR (<span id="step2ExpectedLabel" class="font-mono">LIB-730</span>)</h2>
+              <p class="text-xs text-slate-500">사물함 QR을 인식하면 상식 2개가 더 열립니다</p>
+            </div>
+          </div>
+          <span id="step2Status" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-stone-100 text-slate-500">잠김</span>
+        </div>
+
+        <div id="step2LockedMsg" class="py-3 px-3.5 rounded-xl bg-stone-50 border border-dashed border-stone-300 text-xs text-slate-500 flex items-center gap-2">
+          <i data-lucide="lock" class="w-4 h-4 shrink-0 text-slate-400"></i>
+          먼저 1단계(화장실 QR)를 인증하면 열립니다.
+        </div>
+
+        <div id="step2ScanArea" class="hidden space-y-2">
+          <input id="step2QrFile" type="file" accept="image/*" capture="environment" class="hidden" />
+          <button type="button" id="step2LiveScanBtn" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 active:scale-[0.98] transition">
+            <i data-lucide="scan-line" class="w-4 h-4"></i> 도서관 사물함 QR 실시간 스캔
+          </button>
+          <div class="flex gap-2">
+            <button type="button" id="step2PhotoScanBtn" class="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-stone-100 text-slate-700 text-xs font-semibold hover:bg-stone-200 transition">
+              <i data-lucide="camera" class="w-3.5 h-3.5"></i> QR 찍어서 인식
+            </button>
+            <button type="button" id="step2ManualBtn" class="py-2.5 px-3 rounded-xl bg-stone-100 text-slate-700 text-xs font-semibold hover:bg-stone-200 transition whitespace-nowrap">
+              코드 입력
+            </button>
+            <button type="button" id="step2DemoBtn" class="py-2.5 px-3 rounded-xl bg-stone-100 text-slate-500 text-xs font-semibold hover:bg-stone-200 transition whitespace-nowrap">
+              체험
+            </button>
+          </div>
+        </div>
+
+        <div id="step2DoneArea" class="hidden space-y-3">
+          <div class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+            <div class="flex items-center gap-2 text-xs font-bold text-emerald-700">
+              <i data-lucide="check-circle-2" class="w-4 h-4"></i> 2단계 QR 인증 완료
+            </div>
+            <div id="step2Time" class="text-[11px] text-emerald-800 font-medium"></div>
+          </div>
+          <div id="step2StoriesBox" class="space-y-3"></div>
+        </div>
+      </section>
+
+      <!-- Completion Banner -->
+      <section id="completeBanner" class="hidden unlock-anim rounded-2xl p-4 bg-gradient-to-r from-slate-900 to-slate-800 text-white shadow-md">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <div class="text-xs font-semibold text-emerald-300">오늘 미션 클리어!</div>
+            <div class="text-base font-bold mt-0.5">QR 2단계 통과 · 상식 4개 모두 해금 완료!</div>
+          </div>
+          <span class="text-3xl">🎉</span>
+        </div>
+      </section>
+    </main>
+
+    <!-- ARCHIVE VIEW -->
+    <main id="view-archive" class="hidden space-y-4">
+      <section class="glass-card rounded-2xl p-4">
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-stone-50 rounded-xl p-3">
+            <div id="statUnlocked" class="text-lg font-extrabold text-slate-900">0</div>
+            <div class="text-[11px] text-slate-500 font-medium mt-0.5">해금한 상식</div>
+          </div>
+          <div class="bg-stone-50 rounded-xl p-3">
+            <div id="statTotal" class="text-lg font-extrabold text-slate-900">18</div>
+            <div class="text-[11px] text-slate-500 font-medium mt-0.5">누적 전체 팩</div>
+          </div>
+          <div class="bg-stone-50 rounded-xl p-3">
+            <div id="statDays" class="text-lg font-extrabold text-emerald-700">0</div>
+            <div class="text-[11px] text-slate-500 font-medium mt-0.5">완주한 날</div>
+          </div>
+        </div>
+        <div class="mt-3 pt-3 border-t border-stone-100 flex gap-2">
+          <button type="button" id="exportMdBtn" class="flex-1 py-2 px-3 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition flex items-center justify-center gap-1.5">
+            <i data-lucide="file-text" class="w-3.5 h-3.5"></i> 상식 노트(.md) 저장
+          </button>
+          <button type="button" id="exportJsonBtn" class="flex-1 py-2 px-3 rounded-xl bg-stone-100 text-slate-700 text-xs font-semibold hover:bg-stone-200 transition flex items-center justify-center gap-1.5">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> 전체 백업(.json)
+          </button>
+        </div>
+      </section>
+
+      <div class="flex gap-2">
+        <div class="relative flex-1">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+          <input id="archiveSearch" type="text" placeholder="해금한 상식 검색..." class="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-stone-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+        </div>
+        <select id="weekFilter" class="px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-900">
+          <option value="ALL">전체 주차</option>
+        </select>
+      </div>
+
+      <div class="flex gap-2 overflow-x-auto hide-scrollbar pb-1">
+        <button type="button" data-filter="ALL" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-slate-900 text-white whitespace-nowrap">전체</button>
+        <button type="button" data-filter="IT" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white border border-stone-200 text-slate-700 whitespace-nowrap">💻 IT</button>
+        <button type="button" data-filter="경제" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white border border-stone-200 text-slate-700 whitespace-nowrap">📈 경제</button>
+        <button type="button" data-filter="철학" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white border border-stone-200 text-slate-700 whitespace-nowrap">🏛️ 철학</button>
+      </div>
+
+      <div id="archiveList" class="space-y-3"></div>
+    </main>
+
+    <!-- PACK & SETTINGS VIEW -->
+    <main id="view-settings" class="hidden space-y-4">
+      <section class="glass-card rounded-2xl p-4 space-y-3 border-blue-200">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+            <i data-lucide="package-plus" class="w-4 h-4 text-blue-600"></i> 주간 상식 팩(카트리지) 장착
+          </h2>
+          <span id="packCountBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">1개 팩</span>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          매주 월요일 Gemini가 만들어 준 <strong>JSON 상식 팩</strong>을 붙여넣거나 파일로 불러오세요. 기존 상식은 영구 보관되고, 중복 없이 새 상식만 추가됩니다.
+        </p>
+
+        <textarea id="packJsonInput" rows="4" placeholder='[{"id":"2026-W52-it-1","week":"2026-W52","category":"IT","title":"...","body":"...","takeaway":"..."}]' class="w-full p-3 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"></textarea>
+
+        <div class="flex gap-2">
+          <button type="button" id="installPackBtn" class="flex-1 py-2.5 px-4 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 transition">
+            텍스트 팩 장착하기
+          </button>
+          <input id="packFileInput" type="file" accept=".json,application/json,text/plain" class="hidden" />
+          <button type="button" id="importPackFileBtn" class="py-2.5 px-3.5 rounded-xl bg-stone-100 text-slate-800 text-xs font-semibold hover:bg-stone-200 transition whitespace-nowrap">
+            파일 불러오기
+          </button>
+        </div>
+
+        <div id="loadedPacksList" class="pt-2 border-t border-stone-100 space-y-1.5"></div>
+      </section>
+
+      <section class="glass-card rounded-2xl p-4 space-y-3">
+        <h2 class="text-sm font-bold text-slate-900">QR 코드 · 루틴 설정</h2>
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="block">
+            <span class="text-[11px] font-semibold text-slate-500">1단계 화장실 QR 값</span>
+            <input id="expectedCode1Input" type="text" class="mt-1 w-full px-2.5 py-2 rounded-lg bg-stone-50 border border-stone-200 text-xs font-mono font-bold text-slate-800" />
+          </label>
+          <label class="block">
+            <span class="text-[11px] font-semibold text-slate-500">2단계 사물함 QR 값</span>
+            <input id="expectedCode2Input" type="text" class="mt-1 w-full px-2.5 py-2 rounded-lg bg-stone-50 border border-stone-200 text-xs font-mono font-bold text-slate-800" />
+          </label>
+        </div>
+        <div class="flex items-center justify-between pt-2 border-t border-stone-100">
+          <div>
+            <div class="text-sm font-medium text-slate-800">목표 도착 시각</div>
+            <div class="text-xs text-slate-500">화~일 · 월요일 도서관 휴관</div>
+          </div>
+          <input id="targetTimeInput" type="time" value="07:30" class="text-sm font-semibold bg-stone-50 border border-stone-200 rounded-lg px-2.5 py-1.5 text-slate-800" />
+        </div>
+      </section>
+
+      <section class="glass-card rounded-2xl p-4 space-y-2.5">
+        <h2 class="text-sm font-bold text-slate-900">테스트 · 데이터 관리</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button type="button" id="resetTodayBtn" class="py-2.5 px-4 rounded-xl bg-stone-100 text-slate-800 text-xs font-semibold hover:bg-stone-200 transition">
+            오늘 진행도 초기화
+          </button>
+          <button type="button" id="resetAllBtn" class="py-2.5 px-4 rounded-xl bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 transition">
+            전체 기록 삭제
+          </button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Live QR Scanner Modal -->
+  <div id="scannerModal" class="hidden fixed inset-0 bg-slate-950/90 flex flex-col items-center justify-center p-4 z-50">
+    <div class="w-full max-w-sm bg-white rounded-3xl overflow-hidden shadow-2xl">
+      <div class="px-4 py-3 flex items-center justify-between border-b border-stone-100">
+        <div>
+          <div id="scannerTitle" class="text-sm font-extrabold text-slate-900">QR 코드 스캔</div>
+          <div id="scannerSub" class="text-[11px] text-slate-500">사각형 안에 종이 QR을 맞춰주세요</div>
+        </div>
+        <button type="button" id="closeScannerBtn" class="w-8 h-8 rounded-full bg-stone-100 text-slate-700 flex items-center justify-center hover:bg-stone-200">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="relative bg-black aspect-square w-full overflow-hidden">
+        <video id="scannerVideo" playsinline muted class="w-full h-full object-cover"></video>
+        <div class="absolute inset-0 pointer-events-none flex items-center justify-center">
+          <div class="w-52 h-52 border-4 border-emerald-400/90 rounded-3xl shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"></div>
+        </div>
+        <div id="scannerStatusMsg" class="absolute bottom-3 left-1/2 -translate-x-1/2 bg-black/70 text-white text-[11px] font-semibold px-3 py-1.5 rounded-full whitespace-nowrap">카메라 연결 중...</div>
+      </div>
+      <div class="p-3 bg-stone-50 flex gap-2">
+        <button type="button" id="scannerFallbackPhotoBtn" class="flex-1 py-2.5 px-3 rounded-xl bg-white border border-stone-200 text-slate-800 text-xs font-semibold hover:bg-stone-100">
+          사진 찍어 인식하기
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manual Code Input Modal -->
+  <div id="manualModal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl p-5 max-w-xs w-full shadow-xl border border-stone-200">
+      <h3 id="manualTitle" class="text-base font-bold text-slate-900">QR 코드 입력</h3>
+      <p id="manualDesc" class="text-xs text-slate-500 mt-1">기본 카메라로 QR을 찍어 나온 코드를 입력하세요.</p>
+      <input id="manualCodeInput" type="text" placeholder="예: SINK-730" class="mt-3 w-full px-3 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+      <div class="flex gap-2 mt-4">
+        <button type="button" id="manualCancelBtn" class="flex-1 py-2.5 rounded-xl bg-stone-100 text-slate-700 text-xs font-semibold hover:bg-stone-200">취소</button>
+        <button type="button" id="manualSubmitBtn" class="flex-1 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div id="modalOverlay" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl p-5 max-w-xs w-full shadow-xl border border-stone-200">
+      <h3 id="modalTitle" class="text-base font-bold text-slate-900">확인</h3>
+      <p id="modalDesc" class="text-xs text-slate-600 mt-1.5 leading-relaxed"></p>
+      <div class="flex gap-2 mt-4">
+        <button type="button" id="modalCancel" class="flex-1 py-2.5 rounded-xl bg-stone-100 text-slate-700 text-xs font-semibold hover:bg-stone-200">취소</button>
+        <button type="button" id="modalConfirm" class="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700">진행</button>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="decodeCanvas" class="hidden"></canvas>
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg z-50 max-w-[92vw] text-center"></div>
+
+  <script>
+    const BASE_STORIES = [
+      { id: 'it-1', week: '기본 팩', category: 'IT', title: "컴퓨터 오류를 ‘버그(Bug)’라고 부르는 진짜 이유", body: "1947년 하버드 대학의 초기 컴퓨터 ‘마크 II’가 갑자기 작동을 멈췄습니다. 기술자들이 원인을 찾다가 내부 릴레이 스위치 사이에 낀 진짜 나방 한 마리를 발견했죠. 엔지니어들은 그 나방을 작업 일지에 테이프로 붙이며 ‘최초의 실제 버그 발견 사례’라고 적었고, 이후 이 표현이 IT 업계 전역으로 퍼졌습니다.", takeaway: "기계의 오류가 알고 보면 ‘곤충’ 한 마리였던 셈이죠." },
+      { id: 'it-2', week: '기본 팩', category: 'IT', title: "이메일 주소에 ‘@’ 기호가 들어간 이유", body: "1971년 이메일을 처음 만든 레이 톰린슨은 사용자 이름과 컴퓨터 이름을 구분할 기호가 필요했습니다. 키보드에서 사람 이름에 절대 쓰이지 않는 기호를 찾다가, 영어 전치사 ‘at(~에)’의 뜻을 가진 ‘@’를 골랐죠. ‘누구에게 @ 어느 컴퓨터로’라는 직관적인 문장이 만들어진 순간이었습니다.", takeaway: "우연히 고른 키 하나가 50년 넘게 전 세계 표준이 됐습니다." },
+      { id: 'it-3', week: '기본 팩', category: 'IT', title: "당신이 풀었던 캡차(CAPTCHA)의 숨은 비밀", body: "예전에 삐뚤빼뚤한 영어 단어를 입력하던 ‘로봇이 아닙니다’ 보안 문자는 단순한 본인 확인용이 아니었습니다. 사람들이 입력한 답을 모아 옛날 책과 신문을 디지털 텍스트로 변환하는 데(reCAPTCHA) 썼거든요. 전 세계 사람들이 하루에 수억 번씩 공짜로 고서(古書)를 타이핑해 준 셈입니다.", takeaway: "귀찮은 인증이 사실은 인류 최대의 공동 타이핑 작업이었습니다." },
+      { id: 'it-4', week: '기본 팩', category: 'IT', title: "QWERTY 자판은 정말 ‘느리게 치려고’ 만들었을까?", body: "자판 배열이 일부러 비효율적으로 만들어졌다는 이야기가 유명하지만, 사실은 초기 기계식 타자기의 쇠막대(활자 막대)가 자주 엉키지 않게 하기 위해 자주 같이 쓰이는 글자 쌍을 멀리 떨어뜨려 놓은 것이었습니다. 속도를 떨어뜨리려는 게 아니라, 고장 없이 안정적으로 치기 위한 실용적 설계였죠.", takeaway: "불편해 보이는 표준에도 나름의 공학적 이유가 숨어 있습니다." },
+      { id: 'it-5', week: '기본 팩', category: 'IT', title: "아폴로 11호 달 착륙선 컴퓨터의 놀라운 스펙", body: "1969년 인류를 달에 보낸 아폴로 가이던스 컴퓨터의 메모리는 지금 기준으로 고화질 스마트폰 사진 한 장도 저장하기 벅찬 수준이었습니다. 하지만 극도로 압축된 코드와 우선순위 처리 덕분에 착륙 직전 과부하가 걸렸을 때도 핵심 임무만 살려내며 무사히 달에 내려앉았습니다.", takeaway: "하드웨어 성능보다 중요한 건 ‘무엇을 포기하고 무엇을 살릴지’입니다." },
+      { id: 'it-6', week: '기본 팩', category: 'IT', title: "최초의 컴퓨터 마우스는 ‘나무 블록’이었다", body: "1964년 더글러스 엥겔바트가 만든 최초의 마우스는 매끈한 플라스틱이 아니라 투박한 나무 상자에 바퀴 두 개를 단 모양이었습니다. 바닥에서 뻗어 나온 긴 선이 마치 생쥐 꼬리 같다고 해서 개발팀이 장난처럼 ‘마우스’라고 불렀고, 그 별명이 그대로 공식 이름이 됐습니다.", takeaway: "세상을 바꾼 발명품도 처음엔 투박한 프로토타입에서 시작합니다." },
+      { id: 'ec-1', week: '기본 팩', category: '경제', title: "코브라 효과: 의도가 정반대로 터진 정책", body: "영국 식민지 시절 인도 델리에서 독사가 넘쳐나자 정부가 ‘죽은 코브라를 가져오면 보상금을 주겠다’고 발표했습니다. 그러자 사람들이 보상금을 타려고 아예 집에서 코브라를 사육하기 시작했고, 정부가 뒤늦게 제도를 폐지하자 키우던 코브라를 다 풀어줘 오히려 도시의 뱀이 전보다 많아졌습니다.", takeaway: "허술하게 설계된 보상은 목표를 달성하기보다 게임을 만들어 냅니다." },
+      { id: 'ec-2', week: '기본 팩', category: '경제', title: "영화관 팝콘의 ‘미끼 효과(Decoy Effect)’", body: "소(3,000원)와 대(7,000원)만 있으면 대부분 작은 걸 고르지만, 여기에 중(6,500원)을 슬쩍 끼워 넣으면 사람들은 갑자기 ‘500원만 더 내면 대 사이즈네!’ 하며 큰 걸 삽니다. 중 사이즈는 팔기 위한 게 아니라 큰 사이즈를 싸 보이게 만드는 ‘미끼’ 역할이죠.", takeaway: "우리는 가격을 절대적으로가 아니라 옆에 있는 선택지와 비교해 판단합니다." },
+      { id: 'ec-3', week: '기본 팩', category: '경제', title: "콩코드의 오류: 본전 생각이 더 큰 손해를 부른다", body: "초음속 여객기 콩코드는 이미 적자가 뻔했지만, 영국·프랑스 정부는 ‘지금까지 쏟아부은 돈이 얼만데’라며 수십 년간 사업을 접지 못했습니다. 이미 써서 회수할 수 없는 비용(매몰비용)에 끌려다니면, 결국 더 큰 시간과 돈을 태우게 됩니다.", takeaway: "결정은 ‘얼마나 썼는가’가 아니라 ‘앞으로 얼마나 남았는가’로 내려야 합니다." },
+      { id: 'ec-4', week: '기본 팩', category: '경제', title: "17세기 네덜란드, 집 한 채 가격과 맞먹은 꽃", body: "1630년대 네덜란드에서는 줄무늬 튤립 알뿌리 하나가 숙련공 몇 년 치 연봉이나 큰 집 한 채 값으로 거래됐습니다. 모두가 ‘나보다 비싸게 사 줄 다음 사람’만 믿고 뛰어들었지만, 어느 날 매수자가 사라지자 가격은 순식간에 폭락했습니다.", takeaway: "가치가 아니라 ‘남들도 살 거라는 믿음’으로 오르는 가격은 결국 꺼집니다." },
+      { id: 'ec-5', week: '기본 팩', category: '경제', title: "식당 메뉴판에 ‘₩’ 표시가 없는 이유", body: "고급 레스토랑 메뉴판을 보면 숫자 옆에 통화 기호나 쉼표(,)를 슬쩍 빼두는 경우가 많습니다. 코넬대 연구에 따르면 통화 기호를 지우는 것만으로도 사람들이 ‘돈을 쓴다는 고통’을 덜 느껴 주문 금액이 유의미하게 늘어난다고 합니다.", takeaway: "아주 작은 숫자 표기 하나도 소비 심리를 흔듭니다." },
+      { id: 'ec-6', week: '기본 팩', category: '경제', title: "깨진 유리창의 오류: 눈에 보이는 소비만 보면 안 되는 이유", body: "아이의 장난으로 유리창이 깨지면 유리 가게에 돈이 돌고 경제가 살아날 것처럼 보입니다. 하지만 그 수리비가 없었다면 집주인은 새 신발이나 책을 샀겠죠. 진짜 손해는 눈에 보이지 않는 ‘사라진 기회비용’에 숨어 있습니다.", takeaway: "좋은 경제 사고는 보이는 결과와 보이지 않는 대가를 함께 봅니다." },
+      { id: 'ph-1', week: '기본 팩', category: '철학', title: "테세우스의 배: 부품이 다 바뀐 나는 같은 나일까?", body: "영웅 테세우스가 타던 배의 낡은 나무 판자를 하나씩 새것으로 갈아 끼워 결국 모든 판자가 새것이 됐습니다. 이 배는 여전히 테세우스의 배일까요? 만약 버려진 옛 판자들을 모아 다시 조립한 배가 있다면 어느 쪽이 진짜일까요?", takeaway: "어제의 나와 세포·생각이 달라진 오늘의 나를 묶어주는 건 무엇일까요?" },
+      { id: 'ph-2', week: '기본 팩', category: '철학', title: "오컴의 면도날: 가장 단순한 설명이 대개 맞다", body: "중세 철학자 오컴은 ‘같은 현상을 설명할 수 있다면 불필요한 가정을 덜 쓰는 단순한 쪽을 택하라’고 말했습니다. 복잡한 음모론이나 과한 변명보다, 가장 적은 가정으로 깔끔하게 설명되는 답이 현실일 확률이 높습니다.", takeaway: "복잡하게 꼬일수록 군더더기 가정을 먼저 깎아내는 게 핵심입니다." },
+      { id: 'ph-3', week: '기본 팩', category: '철학', title: "플라톤의 동굴: 우리가 보는 그림자", body: "태어날 때부터 동굴 벽만 보고 자란 죄수들은 등 뒤 모닥불이 비추는 그림자를 진짜 세상이라고 믿습니다. 그러다 한 명이 풀려나 태양빛을 보고 돌아와 ‘벽의 건 가짜야’라고 말하면, 다른 죄수들은 그를 미쳤다고 비웃습니다.", takeaway: "익숙한 생각이 진짜인지, 아니면 내가 본 벽의 그림자인지 가끔 의심해 보세요." },
+      { id: 'ph-4', week: '기본 팩', category: '철학', title: "카뮈의 시시포스: 끝없이 돌을 굴리는 행복", body: "신들의 벌로 무거운 바위를 산 정상까지 굴려 올리면 다시 굴러떨어지는 형벌을 평생 반복하는 시시포스. 카뮈는 그럼에도 ‘바위를 밀어 올리는 그 투쟁 자체가 인간의 마음을 채운다’며 시시포스는 행복하다고 상상해야 한다고 말했습니다.", takeaway: "결과가 영원히 끝나지 않아도, 매일 올라가는 힘 자체에 의미가 있습니다." },
+      { id: 'ph-5', week: '기본 팩', category: '철학', title: "트롤리의 딜레마: 5명을 구하려고 1명을 밀 것인가", body: "폭주하는 전차가 선로 위 5명을 향해 달리고 있습니다. 레버를 당기면 1명이 희생되는 대신 5명이 삽니다. 대부분 레버를 당긴다고 답하지만, ‘다리에 서 있는 1명을 직접 밀어 전차를 멈추라’고 바꾸면 망설입니다. 같은 숫자인데 왜 마음이 다를까요?", takeaway: "인간의 도덕은 계산기처럼 결과만 재는 게 아니라 ‘행위의 직접성’도 따집니다." },
+      { id: 'ph-6', week: '기본 팩', category: '철학', title: "에픽테토스의 이분법: 통제할 수 있는 것만 붙잡기", body: "노예 출신 스토아 철학자 에픽테토스는 세상의 일을 두 가지로 나눴습니다. ‘내가 통제할 수 있는 것(내 행동·태도·선택)’과 ‘통제할 수 없는 것(날씨·타인의 평가·과거)’입니다. 불안의 대부분은 후자를 억지로 붙잡으려 할 때 생깁니다.", takeaway: "오늘 아침 도서관에 올지 말지는 전적으로 내 손에 달려 있습니다." }
+    ];
+
+    const CATEGORY_STYLE = {
+      IT: { bg: 'bg-blue-50', border: 'border-blue-200', badge: 'bg-blue-600 text-white', icon: '💻', text: 'text-blue-900' },
+      '경제': { bg: 'bg-emerald-50', border: 'border-emerald-200', badge: 'bg-emerald-600 text-white', icon: '📈', text: 'text-emerald-900' },
+      '철학': { bg: 'bg-violet-50', border: 'border-violet-200', badge: 'bg-violet-600 text-white', icon: '🏛️', text: 'text-violet-900' }
+    };
+
+    const STORAGE_KEY = 'library_morning_qr_v3';
+    const LEGACY_KEYS = ['library_morning_2step_v2', 'library_morning_2step_v1'];
+
+    function getLocalDateKey(d = new Date()) {
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function formatTimeNow() {
+      return new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed.customStories)) parsed.customStories = [];
+          if (!parsed.expectedCode1) parsed.expectedCode1 = 'SINK-730';
+          if (!parsed.expectedCode2) parsed.expectedCode2 = 'LIB-730';
+          return parsed;
+        }
+        for (const k of LEGACY_KEYS) {
+          const oldRaw = localStorage.getItem(k);
+          if (oldRaw) {
+            const old = JSON.parse(oldRaw);
+            return {
+              targetTime: old.targetTime || '07:30',
+              expectedCode1: 'SINK-730',
+              expectedCode2: 'LIB-730',
+              days: {},
+              readIds: old.readIds || [],
+              customStories: old.customStories || []
+            };
+          }
+        }
+      } catch (e) {}
+      return { targetTime: '07:30', expectedCode1: 'SINK-730', expectedCode2: 'LIB-730', days: {}, readIds: [], customStories: [] };
+    }
+
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    }
+
+    function getAllStories() {
+      return [...(state.customStories || []), ...BASE_STORIES];
+    }
+
+    let state = loadState();
+    let currentFilter = 'ALL';
+    let currentWeekFilter = 'ALL';
+    let searchQuery = '';
+    let modalCallback = null;
+    let activeScanStep = null;
+    let scanStream = null;
+    let scanRaf = null;
+    let activeManualStep = null;
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      el.classList.add('toast-enter');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => {
+        el.classList.add('hidden');
+        el.classList.remove('toast-enter');
+      }, 2800);
+    }
+
+    function openModal(title, desc, onConfirm) {
+      document.getElementById('modalTitle').textContent = title;
+      document.getElementById('modalDesc').textContent = desc;
+      modalCallback = onConfirm;
+      document.getElementById('modalOverlay').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('modalOverlay').classList.add('hidden');
+      modalCallback = null;
+    }
+
+    function getTodayRecord() {
+      const key = getLocalDateKey();
+      if (!state.days[key]) state.days[key] = {};
+      return state.days[key];
+    }
+
+    function getStepStoryIds(stepRec) {
+      if (!stepRec) return [];
+      if (Array.isArray(stepRec.storyIds)) return stepRec.storyIds;
+      if (stepRec.storyId) return [stepRec.storyId];
+      return [];
+    }
+
+    function pickNextStories(count = 2, excludeCategories = []) {
+      const all = getAllStories();
+      const picked = [];
+      const usedCats = new Set(excludeCategories);
+
+      for (let i = 0; i < count; i++) {
+        const unreadCustom = (state.customStories || []).filter(s => !state.readIds.includes(s.id) && !picked.some(p => p.id === s.id));
+        let pool = unreadCustom.length > 0 ? unreadCustom : all.filter(s => !state.readIds.includes(s.id) && !picked.some(p => p.id === s.id));
+        const diffCat = pool.filter(s => !usedCats.has(s.category));
+        if (diffCat.length > 0) pool = diffCat;
+
+        if (pool.length === 0) {
+          state.readIds = picked.map(p => p.id);
+          pool = all.filter(s => !picked.some(p => p.id === s.id));
+          const diffReset = pool.filter(s => !usedCats.has(s.category));
+          if (diffReset.length > 0) pool = diffReset;
+        }
+        const chosen = pool[Math.floor(Math.random() * pool.length)];
+        if (!chosen) break;
+        picked.push(chosen);
+        usedCats.add(chosen.category);
+        if (!state.readIds.includes(chosen.id)) state.readIds.push(chosen.id);
+      }
+      return picked;
+    }
+
+    function getExpectedCode(stepNum) {
+      return String(stepNum === 1 ? (state.expectedCode1 || 'SINK-730') : (state.expectedCode2 || 'LIB-730')).trim();
+    }
+
+    function verifyAndUnlock(stepNum, scannedText) {
+      const expected = getExpectedCode(stepNum);
+      const val = String(scannedText || '').trim();
+      if (!val) {
+        showToast('QR 코드를 인식하지 못했어요. 다시 비춰 주세요.');
+        return false;
+      }
+      if (val.toUpperCase() !== expected.toUpperCase()) {
+        showToast(`다른 QR이에요! (${val}) → ${expected}를 찍어 주세요.`);
+        return false;
+      }
+      completeStep(stepNum);
+      return true;
+    }
+
+    function completeStep(stepNum) {
+      const rec = getTodayRecord();
+      const all = getAllStories();
+      if (stepNum === 1) {
+        const stories = pickNextStories(2, []);
+        rec.step1 = { time: formatTimeNow(), storyIds: stories.map(s => s.id), code: getExpectedCode(1) };
+        saveState();
+        renderToday();
+        showToast(`1단계 인증 성공! 상식 ${stories.length}개가 열렸어요.`);
+      } else {
+        const s1Cats = getStepStoryIds(rec.step1).map(id => all.find(s => s.id === id)?.category).filter(Boolean);
+        const stories = pickNextStories(2, s1Cats.slice(-1));
+        rec.step2 = { time: formatTimeNow(), storyIds: stories.map(s => s.id), code: getExpectedCode(2) };
+        saveState();
+        renderToday();
+        showToast('2단계 인증 성공! 오늘 상식 4개 모두 클리어!');
+        if (window.confetti) confetti({ particleCount: 75, spread: 65, origin: { y: 0.7 } });
+      }
+    }
+
+    // Live QR Scanning
+    function stopLiveScanner() {
+      if (scanRaf) { cancelAnimationFrame(scanRaf); scanRaf = null; }
+      if (scanStream) {
+        scanStream.getTracks().forEach(t => t.stop());
+        scanStream = null;
+      }
+      const video = document.getElementById('scannerVideo');
+      if (video) video.srcObject = null;
+      document.getElementById('scannerModal').classList.add('hidden');
+      activeScanStep = null;
+    }
+
+    async function startLiveScanner(stepNum) {
+      activeScanStep = stepNum;
+      const expected = getExpectedCode(stepNum);
+      document.getElementById('scannerTitle').textContent = stepNum === 1 ? '화장실 QR 스캔' : '도서관 사물함 QR 스캔';
+      document.getElementById('scannerSub').textContent = `찾는 코드: ${expected}`;
+      document.getElementById('scannerStatusMsg').textContent = '카메라 연결 중...';
+      document.getElementById('scannerModal').classList.remove('hidden');
+
+      if (!window.jsQR) {
+        document.getElementById('scannerStatusMsg').textContent = 'QR 엔진 로드 실패 · 아래 사진 버튼을 써주세요';
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        document.getElementById('scannerStatusMsg').textContent = '실시간 카메라 미지원 환경 · 사진 찍어 인식을 눌러주세요';
+        return;
+      }
+
+      try {
+        scanStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        const video = document.getElementById('scannerVideo');
+        video.srcObject = scanStream;
+        await video.play();
+        document.getElementById('scannerStatusMsg').textContent = 'QR 코드를 사각형 안에 비춰주세요';
+
+        const canvas = document.getElementById('decodeCanvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+        const tick = () => {
+          if (!scanStream) return;
+          if (video.readyState === video.HAVE_ENOUGH_DATA) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const code = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: 'attemptBoth' });
+            if (code && code.data) {
+              const targetStep = activeScanStep;
+              const ok = verifyAndUnlock(targetStep, code.data);
+              if (ok) { stopLiveScanner(); return; }
+              document.getElementById('scannerStatusMsg').textContent = `인식됨(${code.data}) · 맞는 QR이 아니에요`;
+            }
+          }
+          scanRaf = requestAnimationFrame(tick);
+        };
+        scanRaf = requestAnimationFrame(tick);
+      } catch (err) {
+        document.getElementById('scannerStatusMsg').textContent = '카메라 권한이 막혀 있어요 · 아래 사진 버튼으로 찍어주세요';
+      }
+    }
+
+    // Photo QR Decoding (uses jsQR directly on captured photo)
+    function decodeQrFromImageFile(file, stepNum) {
+      if (!window.jsQR) {
+        showToast('인터넷 연결 후 QR 인식 엔진이 로드되어야 합니다.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.getElementById('decodeCanvas');
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          const maxDim = 1000;
+          let w = img.width, h = img.height;
+          if (Math.max(w, h) > maxDim) {
+            const scale = maxDim / Math.max(w, h);
+            w = Math.round(w * scale);
+            h = Math.round(h * scale);
+          }
+          canvas.width = w;
+          canvas.height = h;
+          ctx.drawImage(img, 0, 0, w, h);
+          const imageData = ctx.getImageData(0, 0, w, h);
+          const result = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: 'attemptBoth' });
+          if (result && result.data) {
+            verifyAndUnlock(stepNum, result.data);
+          } else {
+            showToast('사진에서 QR 코드를 못 찾았어요! QR이 크게 보이게 다시 찍어주세요.');
+          }
+        };
+        img.onerror = () => showToast('이미지를 읽지 못했어요.');
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function computeStreak() {
+      let streak = 0;
+      const d = new Date();
+      const todayKey = getLocalDateKey(d);
+      const todayDone = state.days[todayKey]?.step1 && state.days[todayKey]?.step2;
+      if (!todayDone) d.setDate(d.getDate() - 1);
+      for (let i = 0; i < 365; i++) {
+        const key = getLocalDateKey(d);
+        const rec = state.days[key];
+        if (rec && rec.step1 && rec.step2) streak++;
+        else if (d.getDay() === 1) {}
+        else break;
+        d.setDate(d.getDate() - 1);
+      }
+      return streak;
+    }
+
+    function renderStoryCardHtml(story) {
+      const st = CATEGORY_STYLE[story.category] || CATEGORY_STYLE.IT;
+      const weekTag = story.week ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/80 text-slate-600 border border-black/5">${story.week}</span>` : '';
+      return `
+        <div class="unlock-anim rounded-2xl p-4 border ${st.bg} ${st.border}">
+          <div class="flex items-center gap-2 mb-2 flex-wrap">
+            <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${st.badge}">${st.icon} ${story.category}</span>
+            ${weekTag}
+          </div>
+          <h3 class="text-sm font-extrabold ${st.text} leading-snug">${story.title}</h3>
+          <p class="text-xs text-slate-700 mt-2 leading-relaxed">${story.body}</p>
+          <div class="mt-3 pt-2.5 border-t border-black/5 text-[11px] font-semibold text-slate-600">💡 ${story.takeaway}</div>
+        </div>
+      `;
+    }
+
+    function renderWeeklyGrid() {
+      const grid = document.getElementById('weeklyGrid');
+      const now = new Date();
+      const day = now.getDay();
+      const mon = new Date(now);
+      mon.setDate(now.getDate() + (day === 0 ? -6 : 1 - day));
+      const labels = ['월', '화', '수', '목', '금', '토', '일'];
+      const todayKey = getLocalDateKey(now);
+      let html = '';
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(mon);
+        d.setDate(mon.getDate() + i);
+        const key = getLocalDateKey(d);
+        const isMon = i === 0;
+        const isToday = key === todayKey;
+        const rec = state.days[key];
+        const count = (rec?.step1 ? 1 : 0) + (rec?.step2 ? 1 : 0);
+        let boxClass = 'bg-stone-100 text-slate-400 border border-transparent';
+        let iconHtml = `<span class="text-xs font-bold">${d.getDate()}</span>`;
+        if (isMon) { boxClass = 'bg-amber-50 text-amber-700 border border-amber-200/70'; iconHtml = `<span class="text-[10px] font-bold">휴관</span>`; }
+        else if (count === 2) { boxClass = 'bg-emerald-500 text-white border border-emerald-500'; iconHtml = `<span class="text-xs font-bold">✓</span>`; }
+        else if (count === 1) { boxClass = 'bg-sky-100 text-sky-700 border border-sky-200'; iconHtml = `<span class="text-[10px] font-bold">1/2</span>`; }
+        html += `<div class="flex flex-col items-center gap-1"><span class="text-[10px] font-semibold ${isToday ? 'text-slate-900' : 'text-slate-400'}">${labels[i]}</span><div class="w-full aspect-square max-w-[40px] rounded-xl flex items-center justify-center ${boxClass} ${isToday ? 'ring-2 ring-slate-900 ring-offset-1' : ''}">${iconHtml}</div></div>`;
+      }
+      grid.innerHTML = html;
+    }
+
+    function renderToday() {
+      const now = new Date();
+      document.getElementById('todayDateLabel').textContent = now.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' });
+      const isMon = now.getDay() === 1;
+      document.getElementById('mondayBadge').classList.toggle('hidden', !isMon);
+      document.getElementById('mondayNotice').classList.toggle('hidden', !isMon);
+      document.getElementById('streakCount').textContent = computeStreak();
+      document.getElementById('step1ExpectedLabel').textContent = getExpectedCode(1);
+      document.getElementById('step2ExpectedLabel').textContent = getExpectedCode(2);
+      renderWeeklyGrid();
+
+      const all = getAllStories();
+      document.getElementById('poolUnreadText').textContent = all.filter(s => !state.readIds.includes(s.id)).length;
+
+      const rec = getTodayRecord();
+      const s1Done = Boolean(rec.step1), s2Done = Boolean(rec.step2);
+      const doneCount = (s1Done ? 1 : 0) + (s2Done ? 1 : 0);
+      document.getElementById('todayProgressText').textContent = `${doneCount} / 2 완료`;
+      document.getElementById('todayProgressBar').style.width = `${doneCount * 50}%`;
+
+      const step1Badge = document.getElementById('step1Badge'), step1Status = document.getElementById('step1Status');
+      document.getElementById('step1ScanArea').classList.toggle('hidden', s1Done);
+      document.getElementById('step1DoneArea').classList.toggle('hidden', !s1Done);
+      if (s1Done) {
+        step1Badge.className = 'w-8 h-8 rounded-xl bg-emerald-500 text-white flex items-center justify-center text-sm font-bold';
+        step1Badge.textContent = '✓';
+        step1Status.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700';
+        step1Status.textContent = '해금 완료';
+        document.getElementById('step1Time').textContent = `${rec.step1.time} 인증`;
+        const s1Stories = getStepStoryIds(rec.step1).map(id => all.find(s => s.id === id)).filter(Boolean);
+        document.getElementById('step1StoriesBox').innerHTML = s1Stories.map(renderStoryCardHtml).join('');
+      } else {
+        step1Badge.className = 'w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center text-sm font-bold';
+        step1Badge.textContent = '1';
+        step1Status.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-stone-100 text-slate-600';
+        step1Status.textContent = '대기 중';
+      }
+
+      const step2Badge = document.getElementById('step2Badge'), step2Status = document.getElementById('step2Status');
+      document.getElementById('step2LockedMsg').classList.toggle('hidden', s1Done);
+      document.getElementById('step2ScanArea').classList.toggle('hidden', !s1Done || s2Done);
+      document.getElementById('step2DoneArea').classList.toggle('hidden', !s2Done);
+      if (!s1Done) {
+        step2Badge.className = 'w-8 h-8 rounded-xl bg-stone-200 text-slate-500 flex items-center justify-center text-sm font-bold';
+        step2Badge.textContent = '2';
+        step2Status.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-stone-100 text-slate-500';
+        step2Status.textContent = '잠김';
+      } else if (!s2Done) {
+        step2Badge.className = 'w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-sm font-bold';
+        step2Badge.textContent = '2';
+        step2Status.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700';
+        step2Status.textContent = '스캔 가능';
+      } else {
+        step2Badge.className = 'w-8 h-8 rounded-xl bg-emerald-500 text-white flex items-center justify-center text-sm font-bold';
+        step2Badge.textContent = '✓';
+        step2Status.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700';
+        step2Status.textContent = '해금 완료';
+        document.getElementById('step2Time').textContent = `${rec.step2.time} 인증`;
+        const s2Stories = getStepStoryIds(rec.step2).map(id => all.find(s => s.id === id)).filter(Boolean);
+        document.getElementById('step2StoriesBox').innerHTML = s2Stories.map(renderStoryCardHtml).join('');
+      }
+
+      document.getElementById('completeBanner').classList.toggle('hidden', doneCount < 2);
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderArchive() {
+      const all = getAllStories();
+      const unlockedSet = new Set();
+      let completedDays = 0;
+      Object.values(state.days).forEach(rec => {
+        getStepStoryIds(rec.step1).forEach(id => unlockedSet.add(id));
+        getStepStoryIds(rec.step2).forEach(id => unlockedSet.add(id));
+        if (rec.step1 && rec.step2) completedDays++;
+      });
+
+      document.getElementById('statUnlocked').textContent = unlockedSet.size;
+      document.getElementById('statTotal').textContent = all.length;
+      document.getElementById('statDays').textContent = completedDays;
+
+      const weeks = [...new Set(all.map(s => s.week || '기본 팩'))];
+      const wf = document.getElementById('weekFilter');
+      const prevVal = currentWeekFilter;
+      wf.innerHTML = `<option value="ALL">전체 주차</option>` + weeks.map(w => `<option value="${w}">${w}</option>`).join('');
+      if (weeks.includes(prevVal) || prevVal === 'ALL') wf.value = prevVal;
+
+      const listEl = document.getElementById('archiveList');
+      const q = searchQuery.trim().toLowerCase();
+      const items = all.filter(s => {
+        if (currentFilter !== 'ALL' && s.category !== currentFilter) return false;
+        if (currentWeekFilter !== 'ALL' && (s.week || '기본 팩') !== currentWeekFilter) return false;
+        if (q) {
+          if (!unlockedSet.has(s.id)) return false;
+          if (!`${s.title} ${s.body} ${s.takeaway} ${s.week || ''}`.toLowerCase().includes(q)) return false;
+        }
+        return true;
+      });
+
+      if (items.length === 0) {
+        listEl.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center"><div class="text-2xl mb-2">🔍</div><div class="text-sm font-bold text-slate-800">조건에 맞는 상식이 없어요</div></div>`;
+        return;
+      }
+
+      listEl.innerHTML = items.map(story => {
+        const st = CATEGORY_STYLE[story.category] || CATEGORY_STYLE.IT;
+        if (!unlockedSet.has(story.id)) {
+          return `<div class="glass-card rounded-2xl p-4 flex items-center justify-between opacity-75"><div class="flex items-center gap-2 flex-wrap"><span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-stone-100 text-slate-500">${st.icon} ${story.category}</span><span class="text-[10px] font-medium text-slate-400">${story.week || '기본 팩'}</span><span class="text-xs font-medium text-slate-400">잠긴 상식</span></div><i data-lucide="lock" class="w-4 h-4 text-slate-400"></i></div>`;
+        }
+        return renderStoryCardHtml(story);
+      }).join('');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderSettingsPacks() {
+      const all = getAllStories();
+      const map = new Map();
+      all.forEach(s => {
+        const w = s.week || '기본 팩';
+        map.set(w, (map.get(w) || 0) + 1);
+      });
+      document.getElementById('packCountBadge').textContent = `${map.size}개 팩 · 총 ${all.length}개`;
+      document.getElementById('loadedPacksList').innerHTML = Array.from(map.entries()).map(([w, cnt]) => `
+        <div class="flex items-center justify-between text-xs py-1">
+          <span class="font-semibold text-slate-700">📦 ${w}</span>
+          <span class="text-slate-500 font-medium">${cnt}개</span>
+        </div>
+      `).join('');
+      document.getElementById('expectedCode1Input').value = getExpectedCode(1);
+      document.getElementById('expectedCode2Input').value = getExpectedCode(2);
+      document.getElementById('targetTimeInput').value = state.targetTime || '07:30';
+    }
+
+    function installPackFromText(raw) {
+      let cleaned = (raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+      if (!cleaned) { showToast('붙여넣은 JSON 내용이 비어 있어요.'); return; }
+      let arr;
+      try { arr = JSON.parse(cleaned); } catch (e) { showToast('JSON 형식이 맞지 않아요.'); return; }
+      if (!Array.isArray(arr) && arr && Array.isArray(arr.customStories)) arr = arr.customStories;
+      if (!Array.isArray(arr)) { showToast('상식 목록(JSON 배열) 형식이 아닙니다.'); return; }
+      const existingIds = new Set(getAllStories().map(s => s.id));
+      const existingTitles = new Set(getAllStories().map(s => (s.title || '').trim()));
+      let added = 0;
+      const newItems = [];
+      arr.forEach((item, idx) => {
+        if (!item || !item.title || !item.body) return;
+        const title = String(item.title).trim();
+        const id = item.id ? String(item.id) : `pack-${Date.now()}-${idx}`;
+        if (existingIds.has(id) || existingTitles.has(title)) return;
+        existingIds.add(id); existingTitles.add(title);
+        newItems.push({
+          id,
+          week: item.week ? String(item.week) : `${new Date().getFullYear()}-새팩`,
+          category: ['IT', '경제', '철학'].includes(item.category) ? item.category : 'IT',
+          title,
+          body: String(item.body).trim(),
+          takeaway: item.takeaway ? String(item.takeaway).trim() : '오늘 하루 곱씹어 볼 한 줄.'
+        });
+        added++;
+      });
+      if (added === 0) { showToast('모두 중복 상식이라 새로 추가된 게 없어요.'); return; }
+      state.customStories = [...newItems, ...(state.customStories || [])];
+      saveState();
+      document.getElementById('packJsonInput').value = '';
+      renderSettingsPacks(); renderToday();
+      showToast(`새 상식 ${added}개 장착 완료!`);
+    }
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function exportMarkdown() {
+      const all = getAllStories();
+      const unlockedSet = new Set();
+      Object.values(state.days).forEach(rec => {
+        getStepStoryIds(rec.step1).forEach(id => unlockedSet.add(id));
+        getStepStoryIds(rec.step2).forEach(id => unlockedSet.add(id));
+      });
+      const unlocked = all.filter(s => unlockedSet.has(s.id));
+      if (unlocked.length === 0) { showToast('아직 해금한 상식이 없어요.'); return; }
+      let md = `# 나만의 아침 상식 보관함\n\n총 해금: ${unlocked.length}개 · 저장일: ${getLocalDateKey()}\n\n`;
+      unlocked.forEach(s => {
+        md += `## [${s.category} · ${s.week || '기본 팩'}] ${s.title}\n${s.body}\n\n> 💡 ${s.takeaway}\n\n`;
+      });
+      downloadFile(`상식보관함_${getLocalDateKey()}.md`, md, 'text/markdown;charset=utf-8');
+      showToast('상식 노트(.md) 파일을 저장했어요!');
+    }
+
+    function exportJsonBackup() {
+      downloadFile(`상식앱_백업_${getLocalDateKey()}.json`, JSON.stringify({ exportedAt: getLocalDateKey(), ...state }, null, 2), 'application/json;charset=utf-8');
+      showToast('전체 백업(.json) 파일을 저장했어요!');
+    }
+
+    function switchTab(target) {
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        const active = b.dataset.tab === target;
+        b.className = active
+          ? 'tab-btn flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-sm font-semibold transition-all bg-white text-slate-900 shadow-sm'
+          : 'tab-btn flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-sm font-semibold transition-all text-slate-600 hover:text-slate-900';
+      });
+      document.getElementById('view-today').classList.toggle('hidden', target !== 'today');
+      document.getElementById('view-archive').classList.toggle('hidden', target !== 'archive');
+      document.getElementById('view-settings').classList.toggle('hidden', target !== 'settings');
+      if (target === 'today') renderToday();
+      if (target === 'archive') renderArchive();
+      if (target === 'settings') renderSettingsPacks();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function openManualModal(stepNum) {
+      activeManualStep = stepNum;
+      document.getElementById('manualTitle').textContent = stepNum === 1 ? '화장실 QR 코드 입력' : '도서관 사물함 QR 코드 입력';
+      document.getElementById('manualCodeInput').value = '';
+      document.getElementById('manualCodeInput').placeholder = `예: ${getExpectedCode(stepNum)}`;
+      document.getElementById('manualModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('manualCodeInput').focus(), 50);
+    }
+
+    // Event bindings
+    document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+    document.getElementById('goPackQuickBtn').addEventListener('click', () => switchTab('settings'));
+
+    document.getElementById('step1LiveScanBtn').addEventListener('click', () => startLiveScanner(1));
+    document.getElementById('step2LiveScanBtn').addEventListener('click', () => startLiveScanner(2));
+    document.getElementById('closeScannerBtn').addEventListener('click', stopLiveScanner);
+    document.getElementById('scannerFallbackPhotoBtn').addEventListener('click', () => {
+      const s = activeScanStep || 1;
+      stopLiveScanner();
+      document.getElementById(s === 1 ? 'step1QrFile' : 'step2QrFile').click();
+    });
+
+    document.getElementById('step1PhotoScanBtn').addEventListener('click', () => document.getElementById('step1QrFile').click());
+    document.getElementById('step2PhotoScanBtn').addEventListener('click', () => document.getElementById('step2QrFile').click());
+    document.getElementById('step1QrFile').addEventListener('change', (e) => {
+      const f = e.target.files?.[0]; if (f) decodeQrFromImageFile(f, 1); e.target.value = '';
+    });
+    document.getElementById('step2QrFile').addEventListener('change', (e) => {
+      const f = e.target.files?.[0]; if (f) decodeQrFromImageFile(f, 2); e.target.value = '';
+    });
+
+    document.getElementById('step1ManualBtn').addEventListener('click', () => openManualModal(1));
+    document.getElementById('step2ManualBtn').addEventListener('click', () => openManualModal(2));
+    document.getElementById('manualCancelBtn').addEventListener('click', () => document.getElementById('manualModal').classList.add('hidden'));
+    document.getElementById('manualSubmitBtn').addEventListener('click', () => {
+      const ok = verifyAndUnlock(activeManualStep, document.getElementById('manualCodeInput').value);
+      if (ok) document.getElementById('manualModal').classList.add('hidden');
+    });
+
+    document.getElementById('step1DemoBtn').addEventListener('click', () => completeStep(1));
+    document.getElementById('step2DemoBtn').addEventListener('click', () => completeStep(2));
+
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentFilter = btn.dataset.filter;
+        document.querySelectorAll('.filter-btn').forEach(b => {
+          const active = b.dataset.filter === currentFilter;
+          b.className = active
+            ? 'filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-slate-900 text-white whitespace-nowrap'
+            : 'filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white border border-stone-200 text-slate-700 whitespace-nowrap';
+        });
+        renderArchive();
+      });
+    });
+
+    document.getElementById('weekFilter').addEventListener('change', (e) => { currentWeekFilter = e.target.value; renderArchive(); });
+    document.getElementById('archiveSearch').addEventListener('input', (e) => { searchQuery = e.target.value; renderArchive(); });
+    document.getElementById('installPackBtn').addEventListener('click', () => installPackFromText(document.getElementById('packJsonInput').value));
+    document.getElementById('importPackFileBtn').addEventListener('click', () => document.getElementById('packFileInput').click());
+    document.getElementById('packFileInput').addEventListener('change', (e) => {
+      const f = e.target.files?.[0]; if (!f) return;
+      const r = new FileReader(); r.onload = (ev) => installPackFromText(String(ev.target.result || ''));
+      r.readAsText(f, 'utf-8'); e.target.value = '';
+    });
+
+    document.getElementById('exportMdBtn').addEventListener('click', exportMarkdown);
+    document.getElementById('exportJsonBtn').addEventListener('click', exportJsonBackup);
+
+    document.getElementById('expectedCode1Input').addEventListener('change', (e) => {
+      state.expectedCode1 = e.target.value.trim() || 'SINK-730'; saveState(); renderToday(); showToast('1단계 QR 코드를 저장했어요.');
+    });
+    document.getElementById('expectedCode2Input').addEventListener('change', (e) => {
+      state.expectedCode2 = e.target.value.trim() || 'LIB-730'; saveState(); renderToday(); showToast('2단계 QR 코드를 저장했어요.');
+    });
+    document.getElementById('targetTimeInput').addEventListener('change', (e) => {
+      state.targetTime = e.target.value; saveState(); showToast(`목표 시각이 ${e.target.value}로 저장됐어요.`);
+    });
+
+    document.getElementById('resetTodayBtn').addEventListener('click', () => {
+      openModal('오늘 진행도 초기화', '오늘 완료한 QR 인증만 초기화할까요? 상식함에 쌓인 기록과 팩은 유지됩니다.', () => {
+        delete state.days[getLocalDateKey()]; saveState(); renderToday(); showToast('오늘 진행도를 초기화했어요.');
+      });
+    });
+    document.getElementById('resetAllBtn').addEventListener('click', () => {
+      openModal('전체 기록 삭제', '모든 날짜의 인증 기록, 연속 출석 일수, 추가한 주간 팩이 삭제됩니다. 계속할까요?', () => {
+        state = { targetTime: '07:30', expectedCode1: 'SINK-730', expectedCode2: 'LIB-730', days: {}, readIds: [], customStories: [] };
+        saveState(); renderToday(); renderArchive(); renderSettingsPacks(); showToast('전체 기록을 삭제했어요.');
+      });
+    });
+    document.getElementById('modalCancel').addEventListener('click', closeModal);
+    document.getElementById('modalOverlay').addEventListener('click', (e) => { if (e.target.id === 'modalOverlay') closeModal(); });
+    document.getElementById('modalConfirm').addEventListener('click', () => { const cb = modalCallback; closeModal(); if (cb) cb(); });
+
+    renderToday();
+  </script>
+</body>
+</html>
