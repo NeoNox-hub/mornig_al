@@ -50,7 +50,7 @@
           <span id="todayDateLabel" class="text-xs font-semibold tracking-wide text-slate-500"></span>
           <span id="mondayBadge" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">월요일 · 팩 교체일</span>
         </div>
-        <h1 class="text-xl font-extrabold text-slate-900 tracking-tight mt-0.5 flex items-center gap-2">도서관 QR 상식 <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 align-middle">v3.1</span></h1>
+        <h1 class="text-xl font-extrabold text-slate-900 tracking-tight mt-0.5 flex items-center gap-2">도서관 QR 상식 <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 align-middle">v3.3</span></h1>
       </div>
       <div class="flex items-center gap-1.5 bg-white border border-stone-200 px-3 py-1.5 rounded-full shadow-sm">
         <span class="text-base leading-none">🔥</span>
@@ -81,6 +81,13 @@
           <div id="todayProgressText" class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">0 / 2 완료</div>
         </div>
         <div id="weeklyGrid" class="grid grid-cols-7 gap-1.5"></div>
+        <div id="selectedDayPanel" class="hidden mt-3 p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
+          <div class="flex items-center justify-between">
+            <span id="selectedDayTitle" class="text-xs font-bold text-slate-800"></span>
+            <button type="button" id="closeSelectedDayBtn" class="text-[11px] font-semibold text-slate-500 hover:text-slate-800">닫기</button>
+          </div>
+          <div id="selectedDayContent" class="space-y-2 text-xs text-slate-600"></div>
+        </div>
         <div class="mt-3 h-2 bg-stone-100 rounded-full overflow-hidden">
           <div id="todayProgressBar" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width: 0%"></div>
         </div>
@@ -301,7 +308,12 @@
       </section>
 
       <section class="glass-card rounded-2xl p-4 space-y-2.5">
-        <h2 class="text-sm font-bold text-slate-900">테스트 · 데이터 관리</h2>
+        <h2 class="text-sm font-bold text-slate-900">백업 복원 · 데이터 관리</h2>
+        <p class="text-[11px] text-slate-500 leading-relaxed">GitHub Pages 정적 웹 앱은 현재 사용 중인 <strong>브라우저 내부</strong>에만 저장됩니다. 기기·브라우저를 바꿀 때는 상식함의 <strong>전체 백업(.json)</strong>을 내려받아 여기서 복원하세요.</p>
+        <input id="restoreBackupInput" type="file" accept=".json,application/json" class="hidden" />
+        <button type="button" id="restoreBackupBtn" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition">
+          전체 백업(.json) 복원하기
+        </button>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <button type="button" id="resetTodayBtn" class="py-2.5 px-4 rounded-xl bg-stone-100 text-slate-800 text-xs font-semibold hover:bg-stone-200 transition">
             오늘 진행도 초기화
@@ -399,6 +411,52 @@
 
     const STORAGE_KEY = 'library_morning_qr_v3';
     const LEGACY_KEYS = ['library_morning_2step_v2', 'library_morning_2step_v1'];
+    const IDB_NAME = 'library_morning_qr_db';
+    const IDB_STORE = 'state';
+
+    function openStateDb() {
+      return new Promise((resolve) => {
+        try {
+          const req = indexedDB.open(IDB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch (e) { resolve(null); }
+      });
+    }
+
+    async function saveToIdb(obj) {
+      const db = await openStateDb();
+      if (!db) return;
+      try {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(obj, STORAGE_KEY);
+      } catch (e) {}
+    }
+
+    async function loadFromIdb() {
+      const db = await openStateDb();
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).get(STORAGE_KEY);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch (e) { resolve(null); }
+      });
+    }
+
+    async function requestPersistentStorage() {
+      try {
+        if (navigator.storage && navigator.storage.persist) {
+          await navigator.storage.persist();
+        }
+      } catch (e) {}
+    }
 
     function getLocalDateKey(d = new Date()) {
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -408,36 +466,59 @@
       return new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
     }
 
+    function normalizeState(rawObj) {
+      const s = (rawObj && typeof rawObj === 'object') ? rawObj : {};
+      if (!s.targetTime) s.targetTime = '07:30';
+      if (!s.expectedCode1) s.expectedCode1 = 'SINK-730';
+      if (!s.expectedCode2) s.expectedCode2 = 'LIB-730';
+      if (!s.days || typeof s.days !== 'object' || Array.isArray(s.days)) s.days = {};
+      if (!Array.isArray(s.readIds)) s.readIds = [];
+      if (!Array.isArray(s.customStories)) s.customStories = [];
+      // Always union readIds with every story ID ever recorded in days so history is never forgotten
+      const readSet = new Set(s.readIds);
+      Object.values(s.days).forEach(rec => {
+        if (!rec || typeof rec !== 'object') return;
+        getStepStoryIds(rec.step1).forEach(id => readSet.add(id));
+        getStepStoryIds(rec.step2).forEach(id => readSet.add(id));
+      });
+      s.readIds = Array.from(readSet);
+      return s;
+    }
+
     function loadState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (!Array.isArray(parsed.customStories)) parsed.customStories = [];
-          if (!parsed.expectedCode1) parsed.expectedCode1 = 'SINK-730';
-          if (!parsed.expectedCode2) parsed.expectedCode2 = 'LIB-730';
-          return parsed;
-        }
+        if (raw) return normalizeState(JSON.parse(raw));
         for (const k of LEGACY_KEYS) {
           const oldRaw = localStorage.getItem(k);
           if (oldRaw) {
             const old = JSON.parse(oldRaw);
-            return {
+            return normalizeState({
               targetTime: old.targetTime || '07:30',
               expectedCode1: 'SINK-730',
               expectedCode2: 'LIB-730',
-              days: {},
-              readIds: old.readIds || [],
-              customStories: old.customStories || []
-            };
+              days: (old.days && typeof old.days === 'object') ? old.days : {},
+              readIds: Array.isArray(old.readIds) ? old.readIds : [],
+              customStories: Array.isArray(old.customStories) ? old.customStories : []
+            });
           }
         }
-      } catch (e) {}
-      return { targetTime: '07:30', expectedCode1: 'SINK-730', expectedCode2: 'LIB-730', days: {}, readIds: [], customStories: [] };
+      } catch (e) {
+        setTimeout(() => showToast('브라우저 저장소(localStorage) 접근이 막혀 기록이 저장되지 않을 수 있어요.'), 500);
+      }
+      return normalizeState({});
     }
 
     function saveState() {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+      try {
+        state = normalizeState(state);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        saveToIdb(state);
+        return true;
+      } catch (e) {
+        showToast('저장 실패! 시크릿 모드이거나 브라우저 저장 공간이 부족해요.');
+        return false;
+      }
     }
 
     function getAllStories() {
@@ -453,6 +534,7 @@
     let scanStream = null;
     let scanRaf = null;
     let activeManualStep = null;
+    let selectedDayKey = null;
 
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -491,27 +573,33 @@
       return [];
     }
 
+    function getEverReadIdSet() {
+      const readSet = new Set(state.readIds || []);
+      Object.values(state.days || {}).forEach(rec => {
+        getStepStoryIds(rec?.step1).forEach(id => readSet.add(id));
+        getStepStoryIds(rec?.step2).forEach(id => readSet.add(id));
+      });
+      return readSet;
+    }
+
     function pickNextStories(count = 2, excludeCategories = []) {
       const all = getAllStories();
+      const readSet = getEverReadIdSet();
       const picked = [];
       const usedCats = new Set(excludeCategories);
 
       for (let i = 0; i < count; i++) {
-        const unreadCustom = (state.customStories || []).filter(s => !state.readIds.includes(s.id) && !picked.some(p => p.id === s.id));
-        let pool = unreadCustom.length > 0 ? unreadCustom : all.filter(s => !state.readIds.includes(s.id) && !picked.some(p => p.id === s.id));
+        const unreadCustom = (state.customStories || []).filter(s => !readSet.has(s.id) && !picked.some(p => p.id === s.id));
+        let pool = unreadCustom.length > 0 ? unreadCustom : all.filter(s => !readSet.has(s.id) && !picked.some(p => p.id === s.id));
+        if (pool.length === 0) break; // Never auto-reset readIds or repeat completed stories!
         const diffCat = pool.filter(s => !usedCats.has(s.category));
         if (diffCat.length > 0) pool = diffCat;
 
-        if (pool.length === 0) {
-          state.readIds = picked.map(p => p.id);
-          pool = all.filter(s => !picked.some(p => p.id === s.id));
-          const diffReset = pool.filter(s => !usedCats.has(s.category));
-          if (diffReset.length > 0) pool = diffReset;
-        }
         const chosen = pool[Math.floor(Math.random() * pool.length)];
         if (!chosen) break;
         picked.push(chosen);
         usedCats.add(chosen.category);
+        readSet.add(chosen.id);
         if (!state.readIds.includes(chosen.id)) state.readIds.push(chosen.id);
       }
       return picked;
@@ -540,18 +628,45 @@
       const rec = getTodayRecord();
       const all = getAllStories();
       if (stepNum === 1) {
+        if (rec.step1) { showToast('오늘 1단계는 이미 완료되어 저장돼 있어요.'); return; }
         const stories = pickNextStories(2, []);
         rec.step1 = { time: formatTimeNow(), storyIds: stories.map(s => s.id), code: getExpectedCode(1) };
         saveState();
         renderToday();
-        showToast(`1단계 인증 성공! 상식 ${stories.length}개가 열렸어요.`);
+    requestPersistentStorage();
+    loadFromIdb().then(idbState => {
+      if (!idbState || typeof idbState !== 'object') return;
+      const mergedDays = { ...(idbState.days || {}), ...(state.days || {}) };
+      const mergedRead = Array.from(new Set([...(idbState.readIds || []), ...(state.readIds || [])]));
+      const existingCustomIds = new Set((state.customStories || []).map(s => s.id));
+      const mergedCustom = [
+        ...(state.customStories || []),
+        ...(Array.isArray(idbState.customStories) ? idbState.customStories.filter(s => !existingCustomIds.has(s.id)) : [])
+      ];
+      const localDayCount = Object.keys(state.days || {}).length;
+      const mergedDayCount = Object.keys(mergedDays).length;
+      if (mergedDayCount > localDayCount || mergedRead.length > (state.readIds || []).length || mergedCustom.length > (state.customStories || []).length) {
+        state = normalizeState({
+          targetTime: state.targetTime || idbState.targetTime || '07:30',
+          expectedCode1: state.expectedCode1 || idbState.expectedCode1 || 'SINK-730',
+          expectedCode2: state.expectedCode2 || idbState.expectedCode2 || 'LIB-730',
+          days: mergedDays,
+          readIds: mergedRead,
+          customStories: mergedCustom
+        });
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+        renderToday();
+      }
+    });
+        showToast(stories.length > 0 ? `1단계 인증 성공! 새 상식 ${stories.length}개가 열렸어요.` : '1단계 출석 저장 완료! (남은 새 상식이 없어요. 새 팩을 장착해 주세요!)');
       } else {
+        if (rec.step2) { showToast('오늘 2단계는 이미 완료되어 저장돼 있어요.'); return; }
         const s1Cats = getStepStoryIds(rec.step1).map(id => all.find(s => s.id === id)?.category).filter(Boolean);
         const stories = pickNextStories(2, s1Cats.slice(-1));
         rec.step2 = { time: formatTimeNow(), storyIds: stories.map(s => s.id), code: getExpectedCode(2) };
         saveState();
         renderToday();
-        showToast('2단계 인증 성공! 오늘 상식 4개 모두 클리어!');
+        showToast(stories.length > 0 ? '2단계 인증 성공! 오늘 상식 모두 클리어!' : '2단계 출석 저장 완료! (남은 새 상식이 없어요. 새 팩을 장착해 주세요!)');
         if (window.confetti) confetti({ particleCount: 75, spread: 65, origin: { y: 0.7 } });
       }
     }
@@ -713,9 +828,42 @@
         if (isMon) { boxClass = 'bg-amber-50 text-amber-700 border border-amber-200/70'; iconHtml = `<span class="text-[10px] font-bold">휴관</span>`; }
         else if (count === 2) { boxClass = 'bg-emerald-500 text-white border border-emerald-500'; iconHtml = `<span class="text-xs font-bold">✓</span>`; }
         else if (count === 1) { boxClass = 'bg-sky-100 text-sky-700 border border-sky-200'; iconHtml = `<span class="text-[10px] font-bold">1/2</span>`; }
-        html += `<div class="flex flex-col items-center gap-1"><span class="text-[10px] font-semibold ${isToday ? 'text-slate-900' : 'text-slate-400'}">${labels[i]}</span><div class="w-full aspect-square max-w-[40px] rounded-xl flex items-center justify-center ${boxClass} ${isToday ? 'ring-2 ring-slate-900 ring-offset-1' : ''}">${iconHtml}</div></div>`;
+        const isSelected = selectedDayKey === key;
+        html += `<button type="button" data-day-key="${key}" data-day-label="${labels[i]}" class="day-cell flex flex-col items-center gap-1 focus:outline-none"><span class="text-[10px] font-semibold ${isToday ? 'text-slate-900' : 'text-slate-400'}">${labels[i]}</span><div class="w-full aspect-square max-w-[40px] rounded-xl flex items-center justify-center transition ${boxClass} ${isSelected ? 'ring-2 ring-blue-600 ring-offset-1' : (isToday ? 'ring-2 ring-slate-900 ring-offset-1' : '')}">${iconHtml}</div></button>`;
       }
       grid.innerHTML = html;
+      grid.querySelectorAll('.day-cell').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const k = btn.dataset.dayKey;
+          selectedDayKey = (selectedDayKey === k) ? null : k;
+          renderSelectedDayPanel(btn.dataset.dayLabel);
+          renderWeeklyGrid();
+        });
+      });
+    }
+
+    function renderSelectedDayPanel(labelText) {
+      const panel = document.getElementById('selectedDayPanel');
+      if (!selectedDayKey) { panel.classList.add('hidden'); return; }
+      const rec = state.days[selectedDayKey];
+      const all = getAllStories();
+      document.getElementById('selectedDayTitle').textContent = `${selectedDayKey} (${labelText || ''}) 저장 기록`;
+      const content = document.getElementById('selectedDayContent');
+      if (!rec || (!rec.step1 && !rec.step2)) {
+        content.innerHTML = `<div class="text-slate-500">아직 완료된 QR 인증 기록이 없어요.</div>`;
+      } else {
+        let out = '';
+        if (rec.step1) {
+          const titles = getStepStoryIds(rec.step1).map(id => all.find(s => s.id === id)?.title).filter(Boolean);
+          out += `<div class="p-2 rounded-lg bg-white border border-stone-200"><div class="font-bold text-emerald-700">1단계 완료 · ${rec.step1.time}</div>${titles.length ? titles.map(t => `<div class="mt-0.5 text-slate-700">· ${t}</div>`).join('') : '<div class="mt-0.5 text-slate-400">해금된 새 상식 없음</div>'}</div>`;
+        }
+        if (rec.step2) {
+          const titles = getStepStoryIds(rec.step2).map(id => all.find(s => s.id === id)?.title).filter(Boolean);
+          out += `<div class="p-2 rounded-lg bg-white border border-stone-200"><div class="font-bold text-emerald-700">2단계 완료 · ${rec.step2.time}</div>${titles.length ? titles.map(t => `<div class="mt-0.5 text-slate-700">· ${t}</div>`).join('') : '<div class="mt-0.5 text-slate-400">해금된 새 상식 없음</div>'}</div>`;
+        }
+        content.innerHTML = out;
+      }
+      panel.classList.remove('hidden');
     }
 
     function renderToday() {
@@ -730,7 +878,7 @@
       renderWeeklyGrid();
 
       const all = getAllStories();
-      document.getElementById('poolUnreadText').textContent = all.filter(s => !state.readIds.includes(s.id)).length;
+      const __everRead = getEverReadIdSet(); document.getElementById('poolUnreadText').textContent = all.filter(s => !__everRead.has(s.id)).length;
 
       const rec = getTodayRecord();
       const s1Done = Boolean(rec.step1), s2Done = Boolean(rec.step2);
@@ -748,7 +896,7 @@
         step1Status.textContent = '해금 완료';
         document.getElementById('step1Time').textContent = `${rec.step1.time} 인증`;
         const s1Stories = getStepStoryIds(rec.step1).map(id => all.find(s => s.id === id)).filter(Boolean);
-        document.getElementById('step1StoriesBox').innerHTML = s1Stories.map(renderStoryCardHtml).join('');
+        document.getElementById('step1StoriesBox').innerHTML = s1Stories.length ? s1Stories.map(renderStoryCardHtml).join('') : `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">준비된 상식을 모두 다 읽었어요! <strong>팩·설정</strong> 탭에서 새 주간 팩을 장착해 주세요.</div>`;
       } else {
         step1Badge.className = 'w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center text-sm font-bold';
         step1Badge.textContent = '1';
@@ -777,7 +925,7 @@
         step2Status.textContent = '해금 완료';
         document.getElementById('step2Time').textContent = `${rec.step2.time} 인증`;
         const s2Stories = getStepStoryIds(rec.step2).map(id => all.find(s => s.id === id)).filter(Boolean);
-        document.getElementById('step2StoriesBox').innerHTML = s2Stories.map(renderStoryCardHtml).join('');
+        document.getElementById('step2StoriesBox').innerHTML = s2Stories.length ? s2Stories.map(renderStoryCardHtml).join('') : `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">준비된 상식을 모두 다 읽었어요! <strong>팩·설정</strong> 탭에서 새 주간 팩을 장착해 주세요.</div>`;
       }
 
       document.getElementById('completeBanner').classList.toggle('hidden', doneCount < 2);
@@ -999,6 +1147,43 @@
 
     document.getElementById('exportMdBtn').addEventListener('click', exportMarkdown);
     document.getElementById('exportJsonBtn').addEventListener('click', exportJsonBackup);
+    document.getElementById('closeSelectedDayBtn').addEventListener('click', () => {
+      selectedDayKey = null;
+      document.getElementById('selectedDayPanel').classList.add('hidden');
+      renderWeeklyGrid();
+    });
+    document.getElementById('restoreBackupBtn').addEventListener('click', () => document.getElementById('restoreBackupInput').click());
+    document.getElementById('restoreBackupInput').addEventListener('change', (e) => {
+      const f = e.target.files?.[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = (ev) => {
+        try {
+          const data = JSON.parse(String(ev.target.result || ''));
+          if (!data || typeof data !== 'object' || (!data.days && !data.customStories && !data.readIds)) {
+            showToast('올바른 백업 JSON 파일이 아니에요.');
+            return;
+          }
+          state = normalizeState({
+            targetTime: data.targetTime || state.targetTime,
+            expectedCode1: data.expectedCode1 || state.expectedCode1,
+            expectedCode2: data.expectedCode2 || state.expectedCode2,
+            days: { ...(state.days || {}), ...(data.days || {}) },
+            readIds: [...(state.readIds || []), ...(Array.isArray(data.readIds) ? data.readIds : [])],
+            customStories: [
+              ...(Array.isArray(data.customStories) ? data.customStories : []),
+              ...(state.customStories || []).filter(s => !(data.customStories || []).some(d => d.id === s.id))
+            ]
+          });
+          saveState();
+          renderToday(); renderArchive(); renderSettingsPacks();
+          showToast('백업 기록과 상식 팩을 복원했어요!');
+        } catch (err) {
+          showToast('백업 파일을 읽지 못했어요.');
+        }
+      };
+      r.readAsText(f, 'utf-8');
+      e.target.value = '';
+    });
 
     document.getElementById('expectedCode1Input').addEventListener('change', (e) => {
       state.expectedCode1 = e.target.value.trim() || 'SINK-730'; saveState(); renderToday(); showToast('1단계 QR 코드를 저장했어요.');
